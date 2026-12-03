@@ -1,0 +1,7 @@
+{
+  "status": 422,
+  "body": {
+    "error": "caption_too_long",
+    "message": "Top text is too long for this image, even at the smallest font size. Shorten it or use a larger image."
+  }
+}

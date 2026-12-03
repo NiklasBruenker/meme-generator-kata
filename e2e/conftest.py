@@ -1,5 +1,6 @@
 """Starts a real uvicorn process on a free port; tests talk to it over HTTP or through a browser."""
 
+import io
 import socket
 import subprocess
 import sys
@@ -10,9 +11,17 @@ from typing import Any
 
 import httpx
 import pytest
+from PIL import Image
 from playwright.sync_api import ViewportSize
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+# Prüffälle of F3 (long captions).
+TEXT_150 = (
+    "WENN DER KAFFEE KALT IST UND DAS MEETING SCHON WIEDER LANGER DAUERT ALS GEPLANT "
+    "DANN HILFT NUR NOCH EIN GUTES MEME FUER DEN GANZEN REST VOM TAG OK MAL"
+)
+WORD_60 = "DONAUDAMPFSCHIFFFAHRTSGESELLSCHAFTSKAPITAENSMUETZENHALTERUNG"
 
 # The page shows a meme at most 640 px wide. At 800 × 1000 px the form and a square meme fit
 # without scrolling; videos get the same size instead of Playwright's default 800 × 450.
@@ -70,3 +79,22 @@ def jpeg_path() -> Path:
 @pytest.fixture
 def jpeg(jpeg_path: Path) -> bytes:
     return jpeg_path.read_bytes()
+
+
+def jpeg_of(width: int, height: int) -> bytes:
+    """A plain JPEG made with Pillow."""
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (60, 120, 160)).save(out, format="JPEG", quality=95)
+    return out.getvalue()
+
+
+@pytest.fixture
+def text_150() -> str:
+    assert len(TEXT_150) == 150
+    return TEXT_150
+
+
+@pytest.fixture
+def word_60() -> str:
+    assert len(WORD_60) == 60
+    return WORD_60

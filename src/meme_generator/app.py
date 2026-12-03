@@ -9,11 +9,28 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from PIL import Image, UnidentifiedImageError
 from starlette.formparsers import MultiPartParser
 
+from meme_generator.fitting import CaptionTooLong
 from meme_generator.limits import MULTIPART_SPOOL_BYTES
 from meme_generator.rendering import load_font, render_caption
 
 MultiPartParser.spool_max_size = MULTIPART_SPOOL_BYTES
 INDEX_HTML = Path(__file__).with_name("index.html")
+
+
+def _too_long_message(parts: tuple[str, ...]) -> str:
+    if parts == ("top",):
+        subject = "Top text is"
+        fix = "Shorten it"
+    elif parts == ("bottom",):
+        subject = "Bottom text is"
+        fix = "Shorten it"
+    else:
+        subject = "Top text and Bottom text are"
+        fix = "Shorten them"
+    return (
+        f"{subject} too long for this image, even at the smallest font size. "
+        f"{fix} or use a larger image."
+    )
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
@@ -47,7 +64,10 @@ def create_app() -> FastAPI:
     @app.post(
         "/memes",
         response_model=None,
-        responses={200: {"content": {"image/jpeg": {}}, "description": "The Meme"}},
+        responses={
+            200: {"content": {"image/jpeg": {}}, "description": "The Meme"},
+            422: {"description": "Caption does not fit, or invalid form fields"},
+        },
     )
     def create_meme(
         image: Annotated[UploadFile, File(...)],
@@ -65,7 +85,10 @@ def create_app() -> FastAPI:
             return _error(415, "unsupported_image", "The image could not be read.")
         if source.format != "JPEG":
             return _error(415, "unsupported_image", "Only JPEG is supported so far.")
-        meme = render_caption(source.convert("RGB"), top, bottom)
+        try:
+            meme = render_caption(source.convert("RGB"), top, bottom)
+        except CaptionTooLong as exc:
+            return _error(422, "caption_too_long", _too_long_message(exc.parts))
         out = io.BytesIO()
         meme.save(out, format="JPEG", quality=90)
         return Response(out.getvalue(), media_type="image/jpeg")
