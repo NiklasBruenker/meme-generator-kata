@@ -1,52 +1,68 @@
 """Rendering: draw the Caption on one frame."""
 
-from functools import cache
-from pathlib import Path
+from PIL import Image, ImageDraw
 
-from PIL import Image, ImageDraw, ImageFont
+from meme_generator.fitting import (
+    CaptionTooLong,
+    FittedText,
+    fit_text,
+    initial_font_size,
+    line_spacing,
+    stroke_width,
+)
+from meme_generator.fonts import font
 
-from meme_generator.fitting import initial_font_size, stroke_width
-
-FONT_PATH = Path(__file__).resolve().parents[2] / "assets" / "fonts" / "Anton-Regular.ttf"
 FILL = "white"
 OUTLINE = "black"
 
 
-@cache
-def _font(size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(FONT_PATH, size)
-
-
 def load_font() -> None:
     """Fail at startup, not on the first request, if the font is missing."""
-    _font(initial_font_size(1000))
+    font(initial_font_size(1000))
 
 
 def render_caption(
     frame: Image.Image, top_text: str | None, bottom_text: str | None
 ) -> Image.Image:
-    """Return a copy of `frame` with the Caption drawn in Meme style."""
+    """Return a copy of `frame` with the Caption drawn in Meme style.
+
+    Top text and Bottom text are fitted independently. Raises CaptionTooLong before
+    drawing if either does not fit.
+    """
+    width, height = frame.size
+    texts = {"top": top_text, "bottom": bottom_text}
+    fitted: dict[str, FittedText] = {}
+    too_long: list[str] = []
+    for part, text in texts.items():
+        if not text:
+            continue
+        result = fit_text(text, width, height)
+        if result is None:
+            too_long.append(part)
+        else:
+            fitted[part] = result
+    if too_long:
+        raise CaptionTooLong(tuple(too_long))
+
     meme = frame.copy()
-    width, height = meme.size
-    size = initial_font_size(height)
-    font = _font(size)
     margin = max(4, height // 40)
     draw = ImageDraw.Draw(meme)
-    outline = stroke_width(size)
 
-    def write(xy: tuple[float, float], text: str, anchor: str) -> None:
-        draw.text(
+    def write(xy: tuple[float, float], text: FittedText, anchor: str) -> None:
+        draw.multiline_text(
             xy,
-            text.upper(),
+            "\n".join(text.lines),
             anchor=anchor,
-            font=font,
+            align="center",
+            spacing=line_spacing(text.size),
+            font=font(text.size),
             fill=FILL,
-            stroke_width=outline,
+            stroke_width=stroke_width(text.size),
             stroke_fill=OUTLINE,
         )
 
-    if top_text:
-        write((width / 2, margin), top_text, "ma")
-    if bottom_text:
-        write((width / 2, height - margin), bottom_text, "md")
+    if "top" in fitted:
+        write((width / 2, margin), fitted["top"], "ma")
+    if "bottom" in fitted:
+        write((width / 2, height - margin), fitted["bottom"], "md")
     return meme
